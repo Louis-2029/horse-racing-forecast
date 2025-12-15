@@ -1,0 +1,290 @@
+---
+title: "project_starter"
+author: "Lu Yi"
+date: "2023-12-06"
+output: pdf_document
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r load package}
+library(fpp3)
+library(dplyr)
+
+```
+
+```{r load data}
+Grading <- FALSE
+
+if (Grading==TRUE){
+  load("data2015.RData")
+  load("data2016.RData")
+  load("data2017.RData")
+  load("data2018.RData")
+  load("data2019.RData")
+  Train1 <- data2015
+  Train2 <- data2016
+  Train3 <- data2017
+  Train4 <- data2018
+  Test1 <- data2019
+} else {
+  load("data2014.RData")
+  load("data2015.RData")
+  load("data2016.RData")
+  load("data2017.RData")
+  load("data2018.RData")
+  Train1 <- data2014
+  Train2 <- data2015
+  Train3 <- data2016
+  Train4 <- data2017
+  Test1 <- data2018
+}
+
+```
+
+```{r Csum extraction}
+# C sum in training sets
+Csum_train_1=Train1%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x)%>% 
+  pull(Csum)
+
+Csum_train_2=Train2%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x)%>% 
+  pull(Csum)
+
+Csum_train_3=Train3%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x)%>% 
+  pull(Csum)
+
+Csum_train_4=Train4%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x)%>% 
+  pull(Csum)
+
+# C sum in test sets
+Csum_test=Test1%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x)%>% 
+  pull(Csum)
+```
+
+```{r train set preprocessing.1}
+# number of races for each year
+n1=dim(Train1)[1]
+n2=dim(Train2)[1]
+n3=dim(Train3)[1]
+n4=dim(Train4)[1]
+
+Train1_ts=Train1 %>% 
+  mutate(Csum=Csum_train_1) %>% 
+  cbind(num=1:n1) %>% 
+  as_tsibble(index=num)
+
+Train2_ts=Train2 %>% 
+  mutate(Csum=Csum_train_2) %>% 
+  cbind(num=1:n2) %>% 
+  as_tsibble(index=num)
+
+Train3_ts=Train3 %>% 
+  mutate(Csum=Csum_train_3) %>% 
+  cbind(num=1:n3) %>% 
+  as_tsibble(index=num)
+
+Train4_ts=Train4 %>% 
+  mutate(Csum=Csum_train_4) %>% 
+  cbind(num=1:n4) %>% 
+  as_tsibble(index=num)
+```
+
+```{r visualization}
+Train1_ts %>% 
+  autoplot(Csum)
+
+Train2_ts %>% 
+  autoplot(Csum)
+
+Train3_ts %>% 
+  autoplot(Csum)
+
+Train4_ts %>% 
+  autoplot(Csum)
+```
+
+```{r train set preprocessing.2}
+library(lubridate)
+
+merged_train=rbind(Train1,Train2,Train3,Train4)
+n=dim(merged_train)[1]
+
+merged_train_ts=merged_train%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x) %>% 
+  cbind(num=1:n) %>% 
+  as_tsibble(index=num)
+
+# visualization
+merged_train_ts %>% 
+  autoplot(Csum)+
+  labs(y="Csum",title="training data set")
+```
+
+```{r test set}
+# specify the number that we need to do forecast
+n_test=dim(Test1)[1]
+# note: if use 1:n_test as the index, then it can't be used to evaluate the MAPE
+Test_ts=Test1 %>% 
+  mutate(Csum=Csum_test) %>% 
+  cbind(num=(n+1):(n+n_test)) %>% 
+  as_tsibble(index=num)
+
+# visualization
+Test_ts %>% 
+  autoplot(Csum)+
+  labs(y="Csum",title = "test data set")
+
+```
+
+```{r combine data sets}
+whole_set=rbind(merged_train,Test1)
+n_whole=dim(whole_set)[1]
+
+whole_set_ts=whole_set%>%
+  mutate(Csum=WIN_POOL.y-WIN_POOL.x) %>% 
+  cbind(num=1:n_whole) %>% 
+  as_tsibble(index=num)
+
+# visualization
+whole_set_ts %>% 
+  autoplot(Csum)+labs(y="Csum",title = "whole data set")
+```
+
+```{r benchmark method}
+# Naive
+naive_fit=merged_train_ts %>% 
+  model(Naive=NAIVE(Csum),
+        Mean=MEAN(Csum))
+
+naive_fit %>% 
+  forecast(h=n_test) %>% 
+  autoplot(whole_set_ts)
+
+naive_fc=naive_fit %>% 
+  forecast(h=n_test)
+
+# Mean absolute percentage error(MAPE)
+MAPE_mean=accuracy(naive_fc,whole_set_ts)[1,"MAPE"]
+MAPE_naive=accuracy(naive_fc,whole_set_ts)[2,"MAPE"]
+MAPE_mean
+MAPE_naive
+
+
+# Quantile Score(QS)
+QS_mean=accuracy(naive_fc,whole_set_ts,list(qs=quantile_score), probs=0.95)[1,"qs"]
+QS_naive=accuracy(naive_fc,whole_set_ts,list(qs=quantile_score), probs=0.95)[2,"qs"]
+QS_mean
+QS_naive
+
+```
+
+```{r ARIMA model construction.1}
+# use Box Cox transformation
+lambda = whole_set_ts  %>% 
+  features(Csum, features = guerrero)  %>% 
+  pull(lambda_guerrero)
+
+whole_set_ts=whole_set_ts  %>% 
+  mutate(BC_Csum=box_cox(Csum, lambda))
+
+merged_train_ts=merged_train_ts  %>% 
+  mutate(BC_Csum=box_cox(Csum, lambda))
+
+Test_ts=Test_ts  %>% 
+  mutate(BC_Csum=box_cox(Csum, lambda))
+
+whole_set_ts %>% 
+  autoplot(BC_Csum)
+# wt=(yt^lambda-1)/lambda
+
+
+
+
+```
+
+```{r ARIMA model construction.2}
+# use KPSS test to check the stationarity of training set, and determine d
+merged_train_ts %>% 
+  features(Csum,unitroot_kpss)
+# the result is 0.01, which means the training set Csum is not stationary
+
+merged_train_ts %>% 
+  features(Csum,unitroot_ndiffs)
+# we find out that do differencing one time is sufficient
+
+merged_train_ts %>% 
+  features(Csum,unitroot_nsdiffs)
+# no seasonal differencing is needed
+whole_set_ts=whole_set_ts %>% 
+  mutate(diff_BC_Csum=difference(BC_Csum))
+
+merged_train_ts=merged_train_ts %>% 
+  mutate(diff_BC_Csum=difference(BC_Csum))
+
+Test_ts=Test_ts %>% 
+  mutate(diff_BC_Csum=difference(BC_Csum))
+# examine ACF and PACF
+merged_train_ts %>% 
+  ACF(diff_BC_Csum) %>% 
+  autoplot()
+
+merged_train_ts %>% 
+  PACF(diff_BC_Csum) %>% 
+  autoplot()
+
+```
+
+```{r ARIMA model construction.3}
+# fit a non-seasonal ARIMA model
+arima_fit=merged_train_ts %>% 
+  model(ARIMA(diff_BC_Csum))
+
+arima_fc=arima_fit %>% 
+  forecast(h=n_test)
+
+
+
+
+
+arima_fit %>% 
+  forecast(h=n_test) %>% 
+  autoplot(whole_set_ts)
+
+# Mean absolute percentage error(MAPE)
+MAPE_arima=accuracy(arima_fc,whole_set_ts)[1,"MAPE"]
+MAPE_arima
+
+# Quantile Score(QS)
+QS_arima=accuracy(arima_fc,whole_set_ts,list(qs=quantile_score), probs=0.95)[1,"qs"]
+QS_arima
+
+
+
+
+```
+
+```{r ARIMA model construction.4}
+# use ACF and PACF to determine the value of p and q
+merged_train_ts %>% 
+  ACF(diff_Csum) %>% 
+  autoplot()
+
+merged_train_ts %>% 
+  PACF(Csum) %>% 
+  autoplot()
+
+```
+
+Note: \# Arima part use Box-Cox transformation determine d: KPSS test
+determine p,q: ACF plot and PACF plot seasonal checking and verification
+residual diagosis: Ljung Box test

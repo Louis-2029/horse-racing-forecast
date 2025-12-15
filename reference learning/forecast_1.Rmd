@@ -1,0 +1,112 @@
+---
+title: "learn_1"
+author: "Lu Yi"
+date: "2023-12-10"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+This file loads monthly retail sales per day.
+This data has been adjusted for inflation.
+We will use data to forecast the next two years of sales per day.
+
+```{r preparation}
+# load the forecasting package
+library(fpp2)
+# load the data
+data=read.csv("real_sales_per_day.csv")
+data
+```
+```{r preprocess}
+# declare this as time series data
+Y = ts(data[,2],start = c(1992,1),frequency = 12)
+# preliminary analysis
+## time plot
+autoplot(Y)+
+  ggtitle("Time plot: Real US retail sales per day")+
+  ylab("Millions of 2017 Dollars")
+
+```
+
+```{r analysis}
+# Data has a strong trend.
+# Take the first difference of the data to remove the trend.
+DY=diff(Y)
+## time plot of difference data
+autoplot(DY)+
+  ggtitle("Time plot: Change in real US retail sales per day")+
+  ylab("Millions of 2017 Dollars")
+
+# Series appears trend-stationary, use to investigate seasonality
+ggseasonplot(DY)+
+  ggtitle("Seasonal Plot: Change in Daily retail sales")+
+  ylab("Millions of 2017 Dollars")
+
+# seasonal pattern is very clear
+```
+
+```{r analysis}
+# Data has a strong trend.
+# Take the first difference of the data to remove the trend.
+DY=diff(Y)
+## time plot of difference data
+autoplot(DY)+
+  ggtitle("Time plot: Change in real US retail sales per day")+
+  ylab("Millions of 2017 Dollars")
+
+# Series appears trend-stationary, use to investigate seasonality
+ggseasonplot(DY)+
+  ggtitle("Seasonal Plot: Change in Daily retail sales")+
+  ylab("Millions of 2017 Dollars")
+```
+seasonal pattern is very clear
+
+
+```{r analysis.2}
+# another seasonal plot, the subseries plot
+ggsubseriesplot(DY)
+
+```
+
+The series Y has trend and seasonality,
+to remove the trend, take the first difference
+the first differenced series still has seasonality
+
+# forecast with various methods
+## benchmark method
+use seasonal naive method
+```{r forecast.1}
+fit=snaive(DY)
+print(summary(fit))
+checkresiduals(fit)
+```
+
+fit ETS method
+```{r forecast.1}
+fit_ets=ets(Y)
+print(summary(fit_ets))
+checkresiduals(fit_ets)
+```
+Fit an ARIMA model
+```{r forecast.3}
+fit_arima=auto.arima(Y,d=1,D=1,
+                     stepwise = FALSE,approximation = FALSE,
+                     trace = TRUE)
+print(summary(fit_arima))
+checkresiduals(fit_arima)
+# residual: 197.8
+```
+
+```{r forecast.1}
+fcst=forecast(fit_arima,h=24)
+autoplot(fcst)
+autoplot(fcst,include = 180)
+```
+
+
+
+
+

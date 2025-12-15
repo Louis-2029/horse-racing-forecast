@@ -1,0 +1,97 @@
+---
+title: "test_file"
+author: "Lu Yi"
+date: "2023-12-12"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r test.1}
+#==================================================================
+# Section 5.8 
+aus_production |> filter(year(Quarter) >= 1995)
+aus_production |> filter_index("1995 Q1" ~ .)
+
+#　select n-19 to n-0, i.e. the last 20 rows
+aus_production |>
+  slice(n()-19:0)
+
+# subset the first year of data from each time series in the data
+aus_retail |>
+  group_by(State, Industry) |>
+  slice(1:12)
+
+# Example 
+recent_production <- aus_production |>
+  filter(year(Quarter) >= 1992)
+beer_train <- recent_production |>
+  filter(year(Quarter) <= 2007)
+
+beer_test <- recent_production |>
+  filter(year(Quarter) > 2007)
+
+beer_fit <- beer_train |>
+  #model(Mean = NAIVE(Beer))
+  model(NAIVE(Beer))
+
+beer_fc <- beer_fit |>
+  forecast(h = 10)
+
+beer_fc |>
+  autoplot(recent_production,level = NULL) +
+  labs(
+    y = "Megalitres",
+    title = "Forecasts for quarterly beer production"
+  ) +
+  guides(colour = guide_legend(title = "Forecast"))
+
+#accuracy(beer_fc, recent_production)
+accuracy(beer_fc, beer_test)
+
+```
+
+```{r test.2}
+test_time_series=tsibble(Year=2001:2010,observation1=c(23,25,20,30,32,26,28,23,33,34),
+                         observation2=11:20,observation3=21:30,index=Year)
+
+test_time_series_train=test_time_series %>% 
+  filter(Year<=2007)
+
+test_time_series_test=test_time_series %>% 
+  filter(Year>=2008)
+
+# visualization
+test_time_series %>% 
+  autoplot(observation1)
+
+# Naive method
+test_naive_fit=test_time_series_train %>% 
+  model(Naive=NAIVE(observation1),Mean=MEAN(observation1))
+
+test_naive_fc=test_naive_fit %>% 
+  forecast(h=2)
+
+test_naive_fc %>% 
+  autoplot(test_time_series)
+
+accuracy(test_naive_fc,test_time_series)
+```
+```{r boxcox}
+lambda <- aus_production |>
+  features(Gas, features = guerrero) |>
+  pull(lambda_guerrero)
+lambda
+
+aus_production |>
+  autoplot(Gas)
+
+aus_production |>
+  autoplot(box_cox(Gas, lambda)) +
+  labs(y = "",
+       title = latex2exp::TeX(paste0(
+         "Transformed gas production with $\\lambda$ = ",
+         round(lambda,2))))
+```
